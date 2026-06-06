@@ -1,0 +1,847 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Real-Time Orders Dashboard</title>
+    <style>
+      @import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@300;400;500;600;700&display=swap");
+
+      :root {
+        --bg: #0a0b0f;
+        --surface: #111318;
+        --border: #1e2128;
+        --accent: #00e5ff;
+        --accent2: #7c3aed;
+        --pending: #f59e0b;
+        --shipped: #3b82f6;
+        --delivered: #10b981;
+        --deleted: #ef4444;
+        --text: #e2e8f0;
+        --muted: #64748b;
+        --mono: "IBM Plex Mono", monospace;
+        --sans: "Space Grotesk", sans-serif;
+      }
+
+      * {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+      }
+
+      body {
+        font-family: var(--sans);
+        background: var(--bg);
+        color: var(--text);
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+      }
+
+      /* ── Header ── */
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 20px 32px;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface);
+        position: sticky;
+        top: 0;
+        z-index: 100;
+      }
+
+      .logo {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: -0.3px;
+      }
+
+      .logo-dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: var(--accent);
+        box-shadow: 0 0 12px var(--accent);
+        animation: pulse 2s ease-in-out infinite;
+      }
+
+      @keyframes pulse {
+        0%,
+        100% {
+          opacity: 1;
+          transform: scale(1);
+        }
+        50% {
+          opacity: 0.5;
+          transform: scale(0.8);
+        }
+      }
+
+      .status-badge {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-family: var(--mono);
+        font-size: 12px;
+        color: var(--muted);
+        background: var(--bg);
+        border: 1px solid var(--border);
+        padding: 6px 14px;
+        border-radius: 20px;
+      }
+
+      .ws-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--muted);
+        transition:
+          background 0.3s,
+          box-shadow 0.3s;
+      }
+
+      .ws-dot.connected {
+        background: var(--delivered);
+        box-shadow: 0 0 8px var(--delivered);
+      }
+      .ws-dot.disconnected {
+        background: var(--deleted);
+        box-shadow: 0 0 8px var(--deleted);
+      }
+
+      /* ── Main layout ── */
+      main {
+        display: grid;
+        grid-template-columns: 1fr 340px;
+        gap: 0;
+        flex: 1;
+        max-height: calc(100vh - 65px);
+        overflow: hidden;
+      }
+
+      /* ── Orders panel ── */
+      .orders-panel {
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        border-right: 1px solid var(--border);
+      }
+
+      .panel-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 20px 28px 16px;
+        border-bottom: 1px solid var(--border);
+        flex-shrink: 0;
+      }
+
+      .panel-title {
+        font-size: 13px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 1.5px;
+        color: var(--muted);
+      }
+
+      .count-badge {
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--accent);
+        background: rgba(0, 229, 255, 0.08);
+        border: 1px solid rgba(0, 229, 255, 0.2);
+        padding: 3px 10px;
+        border-radius: 12px;
+      }
+
+      .orders-list {
+        overflow-y: auto;
+        flex: 1;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .orders-list::-webkit-scrollbar {
+        width: 4px;
+      }
+      .orders-list::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      .orders-list::-webkit-scrollbar-thumb {
+        background: var(--border);
+        border-radius: 2px;
+      }
+
+      .order-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        padding: 16px 18px;
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 8px;
+        align-items: start;
+        transition:
+          border-color 0.2s,
+          transform 0.2s;
+        animation: slideIn 0.3s ease-out;
+        cursor: default;
+      }
+
+      .order-card:hover {
+        border-color: rgba(0, 229, 255, 0.25);
+        transform: translateX(2px);
+      }
+
+      @keyframes slideIn {
+        from {
+          opacity: 0;
+          transform: translateY(-8px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+
+      .order-card.flash-insert {
+        border-color: var(--delivered);
+        box-shadow: 0 0 20px rgba(16, 185, 129, 0.15);
+      }
+      .order-card.flash-update {
+        border-color: var(--shipped);
+        box-shadow: 0 0 20px rgba(59, 130, 246, 0.15);
+      }
+      .order-card.flash-delete {
+        border-color: var(--deleted);
+        box-shadow: 0 0 20px rgba(239, 68, 68, 0.15);
+        opacity: 0.5;
+      }
+
+      .order-id {
+        font-family: var(--mono);
+        font-size: 11px;
+        color: var(--muted);
+        margin-bottom: 4px;
+      }
+
+      .order-customer {
+        font-weight: 600;
+        font-size: 15px;
+        margin-bottom: 2px;
+      }
+      .order-product {
+        font-size: 13px;
+        color: var(--muted);
+      }
+
+      .status-pill {
+        font-family: var(--mono);
+        font-size: 11px;
+        font-weight: 500;
+        padding: 4px 10px;
+        border-radius: 20px;
+        text-transform: lowercase;
+        letter-spacing: 0.3px;
+        white-space: nowrap;
+      }
+
+      .status-pill.pending {
+        background: rgba(245, 158, 11, 0.12);
+        color: var(--pending);
+        border: 1px solid rgba(245, 158, 11, 0.25);
+      }
+      .status-pill.shipped {
+        background: rgba(59, 130, 246, 0.12);
+        color: var(--shipped);
+        border: 1px solid rgba(59, 130, 246, 0.25);
+      }
+      .status-pill.delivered {
+        background: rgba(16, 185, 129, 0.12);
+        color: var(--delivered);
+        border: 1px solid rgba(16, 185, 129, 0.25);
+      }
+
+      .order-time {
+        font-family: var(--mono);
+        font-size: 10px;
+        color: var(--muted);
+        margin-top: 4px;
+        grid-column: 1 / -1;
+      }
+
+      .empty-state {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        color: var(--muted);
+        gap: 10px;
+        font-family: var(--mono);
+        font-size: 13px;
+      }
+
+      .empty-icon {
+        font-size: 36px;
+        opacity: 0.3;
+      }
+
+      /* ── Right sidebar: Form + Log ── */
+      .sidebar {
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      /* ── Add Order Form ── */
+      .form-section {
+        padding: 20px 24px;
+        border-bottom: 1px solid var(--border);
+        flex-shrink: 0;
+      }
+
+      .section-label {
+        font-size: 11px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 1.5px;
+        color: var(--muted);
+        margin-bottom: 16px;
+      }
+
+      .form-group {
+        margin-bottom: 12px;
+      }
+
+      label {
+        display: block;
+        font-size: 11px;
+        color: var(--muted);
+        margin-bottom: 5px;
+        font-family: var(--mono);
+      }
+
+      input,
+      select {
+        width: 100%;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        color: var(--text);
+        padding: 9px 12px;
+        border-radius: 7px;
+        font-family: var(--sans);
+        font-size: 13px;
+        transition: border-color 0.2s;
+        outline: none;
+      }
+
+      input:focus,
+      select:focus {
+        border-color: var(--accent);
+      }
+      select option {
+        background: var(--surface);
+      }
+
+      .btn-row {
+        display: flex;
+        gap: 8px;
+        margin-top: 14px;
+      }
+
+      .btn {
+        flex: 1;
+        padding: 10px;
+        border-radius: 7px;
+        border: none;
+        cursor: pointer;
+        font-family: var(--sans);
+        font-size: 13px;
+        font-weight: 600;
+        transition:
+          opacity 0.2s,
+          transform 0.1s;
+      }
+
+      .btn:active {
+        transform: scale(0.97);
+      }
+      .btn-primary {
+        background: var(--accent);
+        color: #000;
+      }
+      .btn-primary:hover {
+        opacity: 0.85;
+      }
+      .btn-danger {
+        background: rgba(239, 68, 68, 0.15);
+        color: var(--deleted);
+        border: 1px solid rgba(239, 68, 68, 0.25);
+      }
+      .btn-danger:hover {
+        background: rgba(239, 68, 68, 0.25);
+      }
+
+      .id-row {
+        display: flex;
+        gap: 8px;
+        align-items: flex-end;
+      }
+      .id-row .form-group {
+        flex: 1;
+        margin-bottom: 0;
+      }
+
+      /* ── Event Log ── */
+      .log-section {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+      }
+
+      .log-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 16px 24px 12px;
+        border-bottom: 1px solid var(--border);
+        flex-shrink: 0;
+      }
+
+      .btn-clear {
+        font-family: var(--mono);
+        font-size: 10px;
+        background: none;
+        border: 1px solid var(--border);
+        color: var(--muted);
+        padding: 4px 10px;
+        border-radius: 6px;
+        cursor: pointer;
+        transition:
+          border-color 0.2s,
+          color 0.2s;
+      }
+
+      .btn-clear:hover {
+        border-color: var(--deleted);
+        color: var(--deleted);
+      }
+
+      .log-list {
+        overflow-y: auto;
+        flex: 1;
+        padding: 12px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        font-family: var(--mono);
+        font-size: 11px;
+      }
+
+      .log-list::-webkit-scrollbar {
+        width: 3px;
+      }
+      .log-list::-webkit-scrollbar-thumb {
+        background: var(--border);
+      }
+
+      .log-entry {
+        display: flex;
+        gap: 8px;
+        padding: 7px 10px;
+        border-radius: 6px;
+        border-left: 2px solid transparent;
+        background: var(--bg);
+        animation: fadeIn 0.2s ease-out;
+      }
+
+      @keyframes fadeIn {
+        from {
+          opacity: 0;
+        }
+        to {
+          opacity: 1;
+        }
+      }
+
+      .log-entry.INSERT {
+        border-left-color: var(--delivered);
+      }
+      .log-entry.UPDATE {
+        border-left-color: var(--shipped);
+      }
+      .log-entry.DELETE {
+        border-left-color: var(--deleted);
+      }
+      .log-entry.SYSTEM {
+        border-left-color: var(--accent2);
+      }
+
+      .log-time {
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .log-event {
+        font-weight: 600;
+      }
+      .log-entry.INSERT .log-event {
+        color: var(--delivered);
+      }
+      .log-entry.UPDATE .log-event {
+        color: var(--shipped);
+      }
+      .log-entry.DELETE .log-event {
+        color: var(--deleted);
+      }
+      .log-entry.SYSTEM .log-event {
+        color: var(--accent2);
+      }
+      .log-msg {
+        color: var(--text);
+        word-break: break-word;
+      }
+
+      .loader {
+        text-align: center;
+        padding: 40px;
+        color: var(--muted);
+        font-family: var(--mono);
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="logo">
+        <div class="logo-dot"></div>
+        OrderStream
+      </div>
+      <div class="status-badge">
+        <div class="ws-dot" id="wsDot"></div>
+        <span id="wsStatus">Connecting…</span>
+      </div>
+    </header>
+
+    <main>
+      <!-- Orders list -->
+      <section class="orders-panel">
+        <div class="panel-header">
+          <span class="panel-title">Live Orders</span>
+          <span class="count-badge" id="orderCount">0 orders</span>
+        </div>
+        <div class="orders-list" id="ordersList">
+          <div class="loader">Loading orders…</div>
+        </div>
+      </section>
+
+      <!-- Sidebar -->
+      <aside class="sidebar">
+        <!-- Create / Delete form -->
+        <div class="form-section">
+          <div class="section-label">Manage Orders</div>
+
+          <div class="form-group">
+            <label>Customer Name</label>
+            <input
+              id="fCustomer"
+              type="text"
+              placeholder="e.g. Alice Johnson"
+            />
+          </div>
+          <div class="form-group">
+            <label>Product Name</label>
+            <input
+              id="fProduct"
+              type="text"
+              placeholder="e.g. Wireless Mouse"
+            />
+          </div>
+          <div class="form-group">
+            <label>Status</label>
+            <select id="fStatus">
+              <option value="pending">pending</option>
+              <option value="shipped">shipped</option>
+              <option value="delivered">delivered</option>
+            </select>
+          </div>
+
+          <div class="btn-row">
+            <button class="btn btn-primary" onclick="createOrder()">
+              ＋ Create
+            </button>
+          </div>
+
+          <div
+            style="
+              margin-top: 20px;
+              border-top: 1px solid var(--border);
+              padding-top: 16px;
+            "
+          >
+            <div class="section-label" style="margin-bottom: 12px">
+              Update / Delete by ID
+            </div>
+            <div class="id-row">
+              <div class="form-group">
+                <label>Order ID</label
+                ><input id="fId" type="number" placeholder="e.g. 3" />
+              </div>
+            </div>
+            <div class="btn-row" style="margin-top: 10px">
+              <button
+                class="btn btn-primary"
+                style="background: var(--shipped); color: #fff"
+                onclick="updateOrder()"
+              >
+                ✎ Update
+              </button>
+              <button class="btn btn-danger" onclick="deleteOrder()">
+                ✕ Delete
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Event log -->
+        <div class="log-section">
+          <div class="log-header">
+            <span class="panel-title">Event Log</span>
+            <button class="btn-clear" onclick="clearLog()">Clear</button>
+          </div>
+          <div class="log-list" id="logList"></div>
+        </div>
+      </aside>
+    </main>
+
+    <script>
+      const API = `${location.origin}/api/orders`;
+      const WS_URL = `ws://${location.host}/ws`;
+
+      let orders = [];
+      let ws;
+
+      // ── Utilities ──────────────────────────────────────────────────────────────
+      function fmt(ts) {
+        return new Date(ts).toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+        });
+      }
+
+      function addLog(type, msg, extra = "") {
+        const list = document.getElementById("logList");
+        const entry = document.createElement("div");
+        entry.className = `log-entry ${type}`;
+        entry.innerHTML = `
+      <span class="log-time">${fmt(Date.now())}</span>
+      <span class="log-event">${type}</span>
+      <span class="log-msg">${msg}${extra ? " — " + extra : ""}</span>
+    `;
+        list.prepend(entry);
+        if (list.children.length > 100) list.lastChild.remove();
+      }
+
+      function clearLog() {
+        document.getElementById("logList").innerHTML = "";
+      }
+
+      // ── Render ─────────────────────────────────────────────────────────────────
+      function renderOrders() {
+        const list = document.getElementById("ordersList");
+        document.getElementById("orderCount").textContent =
+          `${orders.length} order${orders.length !== 1 ? "s" : ""}`;
+
+        if (!orders.length) {
+          list.innerHTML =
+            '<div class="empty-state"><div class="empty-icon">📦</div>No orders yet</div>';
+          return;
+        }
+
+        list.innerHTML = "";
+        orders.forEach((o) => {
+          const card = document.createElement("div");
+          card.className = "order-card";
+          card.id = `order-${o.id}`;
+          card.innerHTML = `
+        <div>
+          <div class="order-id">#${o.id}</div>
+          <div class="order-customer">${o.customer_name}</div>
+          <div class="order-product">${o.product_name}</div>
+          <div class="order-time">${fmt(o.updated_at)}</div>
+        </div>
+        <div class="status-pill ${o.status}">${o.status}</div>
+      `;
+          list.appendChild(card);
+        });
+      }
+
+      function flashCard(id, type) {
+        const card = document.getElementById(`order-${id}`);
+        if (!card) return;
+        const cls = `flash-${type.toLowerCase()}`;
+        card.classList.add(cls);
+        setTimeout(() => card.classList.remove(cls), 1500);
+      }
+
+      // ── Fetch all orders ───────────────────────────────────────────────────────
+      async function loadOrders() {
+        try {
+          const res = await fetch(API);
+          const { orders: data } = await res.json();
+          orders = data;
+          renderOrders();
+        } catch (err) {
+          document.getElementById("ordersList").innerHTML =
+            `<div class="loader" style="color:var(--deleted)">Failed to load: ${err.message}</div>`;
+        }
+      }
+
+      // ── WebSocket ──────────────────────────────────────────────────────────────
+      function connectWS() {
+        ws = new WebSocket(WS_URL);
+        const dot = document.getElementById("wsDot");
+        const status = document.getElementById("wsStatus");
+
+        ws.onopen = () => {
+          dot.className = "ws-dot connected";
+          status.textContent = "Connected";
+          addLog("SYSTEM", "WebSocket connected");
+        };
+
+        ws.onclose = () => {
+          dot.className = "ws-dot disconnected";
+          status.textContent = "Disconnected — retrying…";
+          addLog("SYSTEM", "WebSocket disconnected, reconnecting in 3s…");
+          setTimeout(connectWS, 3000);
+        };
+
+        ws.onerror = () => {
+          dot.className = "ws-dot disconnected";
+          status.textContent = "Error";
+        };
+
+        ws.onmessage = ({ data }) => {
+          let msg;
+          try {
+            msg = JSON.parse(data);
+          } catch {
+            return;
+          }
+
+          if (msg.type === "connected") {
+            addLog("SYSTEM", msg.message);
+            return;
+          }
+
+          if (msg.type === "order_change") {
+            const { event, data: order } = msg;
+            addLog(
+              event,
+              `Order #${order.id}`,
+              `${order.customer_name} → ${order.status ?? ""}`,
+            );
+
+            if (event === "INSERT") {
+              orders.unshift(order);
+              renderOrders();
+              setTimeout(() => flashCard(order.id, "insert"), 50);
+            } else if (event === "UPDATE") {
+              const idx = orders.findIndex((o) => o.id === order.id);
+              if (idx !== -1) {
+                orders[idx] = order;
+                renderOrders();
+                setTimeout(() => flashCard(order.id, "update"), 50);
+              } else {
+                orders.unshift(order);
+                renderOrders();
+              }
+            } else if (event === "DELETE") {
+              flashCard(order.id, "delete");
+              setTimeout(() => {
+                orders = orders.filter((o) => o.id !== order.id);
+                renderOrders();
+              }, 800);
+            }
+          }
+        };
+      }
+
+      // ── CRUD helpers ───────────────────────────────────────────────────────────
+      async function createOrder() {
+        const customer_name = document.getElementById("fCustomer").value.trim();
+        const product_name = document.getElementById("fProduct").value.trim();
+        const status = document.getElementById("fStatus").value;
+        if (!customer_name || !product_name) {
+          alert("Please fill in customer and product name");
+          return;
+        }
+
+        const res = await fetch(API, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ customer_name, product_name, status }),
+        });
+        if (res.ok) {
+          document.getElementById("fCustomer").value = "";
+          document.getElementById("fProduct").value = "";
+        } else {
+          const { error } = await res.json();
+          alert("Error: " + error);
+        }
+      }
+
+      async function updateOrder() {
+        const id = document.getElementById("fId").value.trim();
+        const status = document.getElementById("fStatus").value;
+        if (!id) {
+          alert("Please enter an Order ID");
+          return;
+        }
+
+        const body = { status };
+        const c = document.getElementById("fCustomer").value.trim();
+        const p = document.getElementById("fProduct").value.trim();
+        if (c) body.customer_name = c;
+        if (p) body.product_name = p;
+
+        const res = await fetch(`${API}/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        if (!res.ok) {
+          const { error } = await res.json();
+          alert("Error: " + error);
+        }
+      }
+
+      async function deleteOrder() {
+        const id = document.getElementById("fId").value.trim();
+        if (!id) {
+          alert("Please enter an Order ID to delete");
+          return;
+        }
+        if (!confirm(`Delete order #${id}?`)) return;
+
+        const res = await fetch(`${API}/${id}`, { method: "DELETE" });
+        if (!res.ok) {
+          const { error } = await res.json();
+          alert("Error: " + error);
+        }
+      }
+
+      // ── Init ───────────────────────────────────────────────────────────────────
+      loadOrders();
+      connectWS();
+    </script>
+  </body>
+</html>
